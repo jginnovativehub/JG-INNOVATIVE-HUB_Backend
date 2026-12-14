@@ -1,5 +1,6 @@
 import crypto from 'crypto';
 import User from '../models/User.model.js';
+import PendingUser from '../models/PendingUser.model.js';
 import Order from '../models/Order.model.js';
 import Cart from '../models/Cart.model.js';
 import Review from '../models/Review.model.js';
@@ -214,7 +215,10 @@ export const deleteUserAccount = async (req, res, next) => {
       { $set: { name: '[Deleted User]', email: 'deleted@invalid', phone: '0000000000', attachments: [] } }
     );
 
-    // Delete the user record
+    // Delete the user record and any pending verification entries
+    if (user.email) {
+      await PendingUser.deleteMany({ email: user.email.toLowerCase() });
+    }
     await user.deleteOne();
 
     res.json({

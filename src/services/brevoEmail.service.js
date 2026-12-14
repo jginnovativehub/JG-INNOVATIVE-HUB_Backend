@@ -36,8 +36,8 @@ export const sendBrevoEmail = async ({ sender, to, subject, html, replyTo }) => 
         headers: {
           accept: 'application/json',
           'api-key': apiKey,
-          'content-type': 'application/json',
-          'content-length': Buffer.byteLength(body),
+          'content-type': 'application/json; charset=utf-8',
+          'content-length': Buffer.byteLength(body, 'utf8'),
         },
       },
       (response) => {

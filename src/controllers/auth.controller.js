@@ -59,17 +59,26 @@ const publicUserFields = (user) => ({
 export const register = async (req, res, next) => {
   try {
     const { name, email, password, mobile, consentToTerms, marketingConsent } = req.body;
+    const emailLower = typeof email === 'string' ? email.trim().toLowerCase() : '';
 
     // Validate input
-    if (!name || !email || !password) {
+    if (!name || !emailLower || !password) {
       return res.status(400).json({
         success: false,
         message: 'Name, email, and password are required'
       });
     }
 
+    if (consentToTerms === false) {
+      return res.status(400).json({
+        success: false,
+        code: 'CONSENT_REQUIRED',
+        message: 'Please accept the Terms & Conditions and Privacy Policy to create an account.',
+      });
+    }
+
     // Check if user already exists
-    const existingUser = await User.findOne({ email: email.toLowerCase() });
+    const existingUser = await User.findOne({ email: emailLower });
     if (existingUser) {
       return res.status(400).json({
         success: false,
@@ -97,10 +106,10 @@ export const register = async (req, res, next) => {
     const verifyToken = crypto.randomBytes(32).toString('hex');
     const verifyTokenHash = crypto.createHash('sha256').update(verifyToken).digest('hex');
     
-    await PendingUser.deleteMany({ email: email.toLowerCase() }); // Clear old pending ones
+    await PendingUser.deleteMany({ email: emailLower }); // Clear old pending ones
     const pending = await PendingUser.create({
       name,
-      email: email.toLowerCase(),
+      email: emailLower,
       password,
       mobile: mobileToSave,
       tokenHash: verifyTokenHash,
@@ -138,9 +147,10 @@ export const register = async (req, res, next) => {
 export const login = async (req, res, next) => {
   try {
     const { email, password } = req.body;
+    const emailLower = typeof email === 'string' ? email.trim().toLowerCase() : '';
 
     // Validate input
-    if (!email || !password) {
+    if (!emailLower || !password) {
       return res.status(400).json({
         success: false,
         message: 'Email and password are required'
@@ -148,17 +158,26 @@ export const login = async (req, res, next) => {
     }
 
     // Find user by email
-    let user = await User.findOne({ email: email.toLowerCase() });
+    let user = await User.findOne({ email: emailLower });
     let token;
     let userResponse;
 
     if (!user) {
       // Check Admin collection
-      const admin = await Admin.findOne({ email: email.toLowerCase() });
+      const admin = await Admin.findOne({ email: emailLower });
       if (!admin) {
-        return res.status(401).json({
+        const pending = await PendingUser.findOne({ email: emailLower });
+        if (pending) {
+          return res.status(403).json({
+            success: false,
+            code: 'EMAIL_NOT_VERIFIED',
+            message: 'Please verify your email before signing in. Check your inbox or spam folder for the verification link.',
+          });
+        }
+        return res.status(404).json({
           success: false,
-          message: 'Invalid credentials'
+          code: 'ACCOUNT_NOT_FOUND',
+          message: 'No account found with this email. Please sign up first.',
         });
       }
       const isPasswordValid = await admin.comparePassword(password);
@@ -232,7 +251,8 @@ export const login = async (req, res, next) => {
 
 export const googleLogin = async (req, res, next) => {
   try {
-    const { tokenId } = req.body;
+    const { tokenId, mode, consentToTerms, marketingConsent } = req.body;
+    const authMode = mode === 'signup' ? 'signup' : 'signin';
 
     if (!tokenId) {
       return res.status(400).json({
@@ -259,9 +279,11 @@ export const googleLogin = async (req, res, next) => {
       });
     }
 
+    const emailLower = email.trim().toLowerCase();
+
     // Find or create user
     let user = await User.findOne({ 
-      $or: [{ googleId }, { email: email.toLowerCase() }]
+      $or: [{ googleId }, { email: emailLower }]
     });
 
     let isNewUser = false;
@@ -277,24 +299,50 @@ export const googleLogin = async (req, res, next) => {
         user.googleId = googleId;
         user.authProvider = 'google';
       }
+      if (!user.emailVerified) {
+        user.emailVerified = true;
+      }
       if (!user.profileImage && picture) {
         user.profileImage = picture;
       }
       await user.save();
     } else {
+      // Only registered users can sign in; first-time or deleted users must sign up first.
+      if (authMode !== 'signup') {
+        return res.status(404).json({
+          success: false,
+          code: 'ACCOUNT_NOT_FOUND',
+          message: 'No account found with this email. Please sign up first.',
+          data: {
+            email: emailLower,
+            name: name || '',
+          },
+        });
+      }
+
+      if (consentToTerms !== true) {
+        return res.status(400).json({
+          success: false,
+          code: 'CONSENT_REQUIRED',
+          message: 'Please accept the Terms & Conditions and Privacy Policy to create an account.',
+        });
+      }
+
+      await PendingUser.deleteMany({ email: emailLower });
+
       // Create new user (Google email is already verified)
       user = await User.create({
         googleId,
-        name: name || email.split('@')[0],
-        email: email.toLowerCase(),
+        name: name || emailLower.split('@')[0],
+        email: emailLower,
         profileImage: picture,
         authProvider: 'google',
         emailVerified: true,
-        consent: pendingUser.consent || {
+        consent: {
           accepted: true,
           acceptedAt: new Date(),
           policyVersion: 'DPDP-2023-v1.0',
-          marketingConsent: false,
+          marketingConsent: Boolean(marketingConsent),
         },
       });
       isNewUser = true;

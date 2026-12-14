@@ -1,4 +1,5 @@
 import User from '../models/User.model.js';
+import PendingUser from '../models/PendingUser.model.js';
 
 export const getAllUsers = async (req, res, next) => {
   try {
@@ -45,6 +46,9 @@ export const deleteUser = async (req, res, next) => {
   try {
     const user = await User.findById(req.params.id);
     if (!user) return res.status(404).json({ success: false, message: 'User not found' });
+    if (user.email) {
+      await PendingUser.deleteMany({ email: user.email.toLowerCase() });
+    }
     await user.deleteOne();
     res.json({ success: true, message: 'User deleted' });
   } catch (err) {
