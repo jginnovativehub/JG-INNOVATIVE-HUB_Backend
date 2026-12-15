@@ -558,10 +558,10 @@ export const verifyEmail = async (req, res, next) => {
 export const resendVerifyEmail = async (req, res, next) => {
   try {
     const { email } = req.body;
-    if (!email) {
+    const emailLower = typeof email === 'string' ? email.trim().toLowerCase() : '';
+    if (!emailLower) {
       return res.status(400).json({ success: false, message: 'Email is required' });
     }
-    const emailLower = email.toLowerCase();
     
     // Check if fully registered and verified
     const user = await User.findOne({ email: emailLower, authProvider: 'email' });
